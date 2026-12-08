@@ -855,6 +855,18 @@ if(UNIX AND FLTK_USE_WAYLAND)
   list(APPEND STATIC_FILES "gtk-shell-protocol.c")
   list(APPEND SHARED_FILES "gtk-shell-protocol.c")
 
+  # wlr-layer-shell is not part of wayland-protocols; the XML is shipped with FLTK
+  set(INFILE ${CMAKE_CURRENT_SOURCE_DIR}/drivers/Wayland/wlr-layer-shell-unstable-v1.xml)
+  add_custom_command(
+    OUTPUT wlr-layer-shell-protocol.c wlr-layer-shell-client-protocol.h
+    COMMAND wayland-scanner private-code  ${INFILE} wlr-layer-shell-protocol.c
+    COMMAND wayland-scanner client-header ${INFILE} wlr-layer-shell-client-protocol.h
+    DEPENDS ${INFILE}
+    VERBATIM
+  )
+  list(APPEND STATIC_FILES "wlr-layer-shell-protocol.c")
+  list(APPEND SHARED_FILES "wlr-layer-shell-protocol.c")
+
   set(INFILE ${PROTOCOLS}/unstable/text-input/text-input-unstable-v3.xml)
   fl_check_required_file(STOP_REQUIRED ${INFILE})
   add_custom_command(

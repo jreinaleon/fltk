@@ -87,7 +87,7 @@ public:
   cairo_rectangle_int_t *subRect() { return subRect_; } // getter
   void subRect(cairo_rectangle_int_t *r); // setter
   void checkSubwindowFrame();
-  enum kind {DECORATED, SUBWINDOW, POPUP, UNFRAMED};
+  enum kind {DECORATED, SUBWINDOW, POPUP, UNFRAMED, LAYER};
   struct xdg_toplevel *xdg_toplevel();
   Fl_Wayland_Window_Driver(Fl_Window*);
   virtual ~Fl_Wayland_Window_Driver();
@@ -141,6 +141,18 @@ public:
   void menu_window_area(int &X, int &Y, int &W, int &H, int nscreen = -1) override;
   static bool new_popup; // to support tall menu buttons
   bool process_menu_or_tooltip(struct wld_window *);
+  // layer-shell parameters, used when layer_ >= 0 (see fl_wl_layer_window())
+  int layer_;
+  int layer_anchor_;
+  int layer_exclusive_;
+  int layer_keyboard_;
+  int layer_margin_[4]; // top, right, bottom, left
+  char *layer_namespace_;
+  void make_layer_surface(struct wld_window *);
+  void layer_apply_size(struct wld_window *, int W, int H);
+  friend void fl_wl_layer_window(Fl_Window *, int, int, int, int, const char *);
+  friend void fl_wl_layer_set_exclusive_zone(Fl_Window *, int);
+  friend void fl_wl_layer_set_margin(Fl_Window *, int, int, int, int);
   static Fl_Window *previous_floatingtitle; // to support floating menuwindow w/ title
   void allow_expand_outside_parent() override { can_expand_outside_parent_ = true; }
   float pixels_per_unit() override;
@@ -159,6 +171,7 @@ struct wld_window {
     struct wl_subsurface *subsurface;
     struct xdg_popup *xdg_popup;
     struct xdg_toplevel *xdg_toplevel;
+    struct zwlr_layer_surface_v1 *layer_surface;
   };
   // non-null when using custom cursor
   struct Fl_Wayland_Window_Driver::custom_cursor *custom_cursor;

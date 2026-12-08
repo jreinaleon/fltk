@@ -21,6 +21,10 @@
 #include <wayland-cursor.h>
 #include "../../../libdecor/build/fl_libdecor.h"
 #include "xdg-shell-client-protocol.h"
+// the generated header uses "namespace" as a parameter name
+#define namespace namespace_
+#include "wlr-layer-shell-client-protocol.h"
+#undef namespace
 #include "../Posix/Fl_Posix_System_Driver.H"
 #include <FL/Fl.H>
 #include <FL/Fl_Image_Surface.H>
@@ -1400,6 +1404,11 @@ static void registry_handle_global(void *user_data, struct wl_registry *wl_regis
     xdg_wm_base_add_listener(scr_driver->xdg_wm_base, &xdg_wm_base_listener, NULL);
   } else if (strstr(interface, "wf_shell_manager")) {
     ((pair_bool*)user_data)->found_wf_shell = true;
+  } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
+    // version 3 has everything FLTK uses (popups, on-demand keyboard needs 4)
+    unsigned v = version < 4 ? version : 4;
+    scr_driver->layer_shell = (struct zwlr_layer_shell_v1 *)wl_registry_bind(wl_registry, id,
+                                                        &zwlr_layer_shell_v1_interface, v);
   } else if (strcmp(interface, "gtk_shell1") == 0) {
     ((pair_bool*)user_data)->found_gtk_shell = true;
     //fprintf(stderr, "Running the Mutter compositor\n");
@@ -1511,6 +1520,7 @@ Fl_Wayland_Screen_Driver::Fl_Wayland_Screen_Driver() : Fl_Unix_Screen_Driver() {
   libdecor_context = NULL;
   seat = NULL;
   text_input_base = NULL;
+  layer_shell = NULL;
   reset_cursor();
   wl_registry = NULL;
 #if HAVE_XDG_DIALOG
@@ -1702,6 +1712,9 @@ void Fl_Wayland_Screen_Driver::close_display() {
   if (seat->name) free(seat->name);
   free(seat); seat = NULL;
   xdg_wm_base_destroy(xdg_wm_base); xdg_wm_base = NULL;
+  if (layer_shell) {
+    zwlr_layer_shell_v1_destroy(layer_shell); layer_shell = NULL;
+  }
   Fl_Wayland_Plugin *plugin = Fl_Wayland_Window_Driver::gl_plugin();
   if (plugin) plugin->terminate();
 #if HAVE_XDG_DIALOG

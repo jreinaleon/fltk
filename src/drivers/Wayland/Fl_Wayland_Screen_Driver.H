@@ -112,6 +112,7 @@ public:
   struct wl_list outputs; // linked list of struct output records for all screens in system
   struct libdecor *libdecor_context;
   struct xdg_wm_base *xdg_wm_base;
+  struct zwlr_layer_shell_v1 *layer_shell;
   struct zwp_text_input_manager_v3 *text_input_base;
 #if HAVE_XDG_DIALOG
   struct xdg_wm_dialog_v1 *xdg_wm_dialog;

@@ -30,6 +30,10 @@
 #if HAVE_XDG_DIALOG
 #  include "xdg-dialog-client-protocol.h"
 #endif
+// the generated header uses "namespace" as a parameter name
+#define namespace namespace_
+#include "wlr-layer-shell-client-protocol.h"
+#undef namespace
 #include <pango/pangocairo.h>
 #include <FL/Fl_Overlay_Window.H>
 #include <FL/Fl_Tooltip.H>
@@ -82,6 +86,12 @@ Fl_Wayland_Window_Driver::Fl_Wayland_Window_Driver(Fl_Window *win) : Fl_Window_D
   is_popup_window_ = false;
   can_expand_outside_parent_ = false;
   previous_border_ = false;
+  layer_ = -1;
+  layer_anchor_ = 0;
+  layer_exclusive_ = 0;
+  layer_keyboard_ = 0;
+  layer_margin_[0] = layer_margin_[1] = layer_margin_[2] = layer_margin_[3] = 0;
+  layer_namespace_ = NULL;
 }
 
 
@@ -120,6 +130,7 @@ Fl_Wayland_Window_Driver::~Fl_Wayland_Window_Driver()
     delete shape_data_;
   }
   if (subRect_) delete subRect_;
+  if (layer_namespace_) free(layer_namespace_);
   if (gl_start_support_) { // occurs only if gl_start/gl_finish was used
     gl_plugin()->destroy(gl_start_support_);
   }
@@ -517,6 +528,10 @@ void Fl_Wayland_Window_Driver::hide() {
       if (wld_win->kind == UNFRAMED && wld_win->xdg_toplevel) {
         xdg_toplevel_destroy(wld_win->xdg_toplevel);
         wld_win->xdg_toplevel = NULL;
+      }
+      if (wld_win->kind == LAYER && wld_win->layer_surface) {
+        zwlr_layer_surface_v1_destroy(wld_win->layer_surface);
+        wld_win->layer_surface = NULL;
       }
       if (wld_win->xdg_surface) {
         xdg_surface_destroy(wld_win->xdg_surface);
@@ -1394,6 +1409,82 @@ static const char *get_prog_name() {
  */
 
 
+static void layer_surface_configure(void *data, struct zwlr_layer_surface_v1 *layer_surface,
+                                    uint32_t serial, uint32_t width, uint32_t height)
+{
+  // runs for layer-shell windows (panels, desktops...)
+  struct wld_window *window = (struct wld_window*)data;
+  zwlr_layer_surface_v1_ack_configure(layer_surface, serial);
+  Fl_Window *win = window->fl_win;
+  Fl_Wayland_Window_Driver *dr = Fl_Wayland_Window_Driver::driver(win);
+  float f = Fl::screen_scale(win->screen_num());
+  int W = width ? int(ceil(width / f)) : win->w();
+  int H = height ? int(ceil(height / f)) : win->h();
+  if (window->buffer && (W != window->configured_width || H != window->configured_height)) {
+    Fl_Wayland_Graphics_Driver::buffer_release(window);
+  }
+  dr->wait_for_expose_value = 0;
+  if (W != win->w() || H != win->h()) {
+    dr->in_handle_configure = true;
+    win->size(W, H);
+    dr->in_handle_configure = false;
+  }
+  window->configured_width = W;
+  window->configured_height = H;
+  Fl_Window_Driver::driver(win)->flush();
+  win->clear_damage();
+}
+
+
+static void layer_surface_closed(void *data, struct zwlr_layer_surface_v1 *)
+{
+  // the compositor removed the surface (e.g. its output went away)
+  struct wld_window *window = (struct wld_window*)data;
+  Fl::handle(FL_CLOSE, window->fl_win);
+}
+
+
+static const struct zwlr_layer_surface_v1_listener layer_surface_listener = {
+  .configure = layer_surface_configure,
+  .closed = layer_surface_closed,
+};
+
+
+// Sends size, exclusive zone, margins and keyboard mode; the caller commits.
+void Fl_Wayland_Window_Driver::layer_apply_size(struct wld_window *xid, int W, int H)
+{
+  float f = Fl::screen_scale(pWindow->screen_num());
+  // anchored to two opposite edges: the compositor chooses that dimension
+  bool fill_w = (layer_anchor_ & FL_WL_ANCHOR_LEFT) && (layer_anchor_ & FL_WL_ANCHOR_RIGHT);
+  bool fill_h = (layer_anchor_ & FL_WL_ANCHOR_TOP) && (layer_anchor_ & FL_WL_ANCHOR_BOTTOM);
+  zwlr_layer_surface_v1_set_size(xid->layer_surface, fill_w ? 0 : int(W * f), fill_h ? 0 : int(H * f));
+  zwlr_layer_surface_v1_set_exclusive_zone(xid->layer_surface,
+                                           layer_exclusive_ > 0 ? int(layer_exclusive_ * f) : layer_exclusive_);
+  zwlr_layer_surface_v1_set_margin(xid->layer_surface, int(layer_margin_[0] * f), int(layer_margin_[1] * f),
+                                   int(layer_margin_[2] * f), int(layer_margin_[3] * f));
+  int kbd = layer_keyboard_;
+  // on-demand keyboard focus needs version 4 of the protocol
+  if (kbd == FL_WL_KEYBOARD_ON_DEMAND && zwlr_layer_surface_v1_get_version(xid->layer_surface) < 4)
+    kbd = FL_WL_KEYBOARD_NONE;
+  zwlr_layer_surface_v1_set_keyboard_interactivity(xid->layer_surface, kbd);
+}
+
+
+void Fl_Wayland_Window_Driver::make_layer_surface(struct wld_window *new_window)
+{
+  Fl_Wayland_Screen_Driver *scr_driver = (Fl_Wayland_Screen_Driver*)Fl::screen_driver();
+  new_window->kind = LAYER;
+  new_window->layer_surface = zwlr_layer_shell_v1_get_layer_surface(scr_driver->layer_shell,
+            new_window->wl_surface, NULL, layer_,
+            layer_namespace_ ? layer_namespace_ : get_prog_name());
+  zwlr_layer_surface_v1_add_listener(new_window->layer_surface, &layer_surface_listener, new_window);
+  zwlr_layer_surface_v1_set_anchor(new_window->layer_surface, layer_anchor_);
+  layer_apply_size(new_window, pWindow->w(), pWindow->h());
+  wl_surface_commit(new_window->wl_surface);
+  pWindow->border(0);
+}
+
+
 bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_window) {
   // a menu window or tooltip
   new_window->kind = Fl_Wayland_Window_Driver::POPUP;
@@ -1548,6 +1639,11 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
   }
   new_window->xdg_popup = xdg_surface_get_popup(new_window->xdg_surface,
                                                 parent_xdg, positioner);
+  if (parent_xid->kind == Fl_Wayland_Window_Driver::LAYER && parent_xid->layer_surface) {
+    // a layer surface is not an xdg_surface: the popup is created without parent
+    // and attached to the layer surface before the first commit
+    zwlr_layer_surface_v1_get_popup(parent_xid->layer_surface, new_window->xdg_popup);
+  }
   struct win_positioner *win_pos = new struct win_positioner;
   win_pos->window = new_window;
   win_pos->x = popup_x;
@@ -1606,6 +1702,10 @@ void Fl_Wayland_Window_Driver::makeWindow()
 
   if (popup_window()) { // a menu window or tooltip
     is_floatingtitle = process_menu_or_tooltip(new_window);
+
+  } else if (layer_ >= 0 && scr_driver->layer_shell && !pWindow->parent()) {
+    // a layer-shell window (panel, desktop...), see fl_wl_layer_window()
+    make_layer_surface(new_window);
 
   } else if (pWindow->border() && !pWindow->parent() ) { // a decorated window
     new_window->kind = DECORATED;
@@ -2122,6 +2222,14 @@ void Fl_Wayland_Window_Driver::resize(int X, int Y, int W, int H) {
       if (!pWindow->as_gl_window()) Fl_Wayland_Graphics_Driver::buffer_release(fl_win);
       fl_win->configured_width = W;
       fl_win->configured_height = H;
+    } else if (fl_win->kind == LAYER && fl_win->layer_surface) { // a layer-shell window
+      Fl_Wayland_Graphics_Driver::buffer_release(fl_win);
+      fl_win->configured_width = W;
+      fl_win->configured_height = H;
+      if (!in_handle_configure) {
+        layer_apply_size(fl_win, W, H);
+        wl_surface_commit(fl_win->wl_surface);
+      }
     } else if (fl_win->xdg_surface) { // a window without border
       if (!pWindow->as_gl_window()) Fl_Wayland_Graphics_Driver::buffer_release(fl_win);
       fl_win->configured_width = W;
@@ -2409,5 +2517,54 @@ void Fl_Wayland_Window_Driver::activate_(Fl_Window *target) {
     // this will remove the parent-child relationship
     xdg_toplevel_set_parent(top_dr->xdg_toplevel(), NULL);
     wl_surface_commit(target_surface);
+  }
+}
+
+
+// ---------------------------------------------------------------- layer-shell API
+
+int fl_wl_layer_shell_available() {
+  fl_open_display();
+  if (!fl_wl_display()) return 0; // not the Wayland backend
+  Fl_Wayland_Screen_Driver *scr_driver = (Fl_Wayland_Screen_Driver*)Fl::screen_driver();
+  return scr_driver->layer_shell != NULL;
+}
+
+
+void fl_wl_layer_window(Fl_Window *win, int layer, int anchor, int exclusive_zone,
+                        int keyboard, const char *name_space) {
+  fl_open_display();
+  if (!fl_wl_display() || !win || win->parent()) return;
+  Fl_Wayland_Window_Driver *dr = Fl_Wayland_Window_Driver::driver(win);
+  dr->layer_ = layer;
+  dr->layer_anchor_ = anchor;
+  dr->layer_exclusive_ = exclusive_zone;
+  dr->layer_keyboard_ = keyboard;
+  if (dr->layer_namespace_) free(dr->layer_namespace_);
+  dr->layer_namespace_ = name_space ? strdup(name_space) : NULL;
+}
+
+
+void fl_wl_layer_set_exclusive_zone(Fl_Window *win, int exclusive_zone) {
+  if (!fl_wl_display() || !win) return;
+  Fl_Wayland_Window_Driver *dr = Fl_Wayland_Window_Driver::driver(win);
+  dr->layer_exclusive_ = exclusive_zone;
+  struct wld_window *xid = fl_wl_xid(win);
+  if (xid && xid->kind == Fl_Wayland_Window_Driver::LAYER && xid->layer_surface) {
+    dr->layer_apply_size(xid, win->w(), win->h());
+    wl_surface_commit(xid->wl_surface);
+  }
+}
+
+
+void fl_wl_layer_set_margin(Fl_Window *win, int top, int right, int bottom, int left) {
+  if (!fl_wl_display() || !win) return;
+  Fl_Wayland_Window_Driver *dr = Fl_Wayland_Window_Driver::driver(win);
+  dr->layer_margin_[0] = top; dr->layer_margin_[1] = right;
+  dr->layer_margin_[2] = bottom; dr->layer_margin_[3] = left;
+  struct wld_window *xid = fl_wl_xid(win);
+  if (xid && xid->kind == Fl_Wayland_Window_Driver::LAYER && xid->layer_surface) {
+    dr->layer_apply_size(xid, win->w(), win->h());
+    wl_surface_commit(xid->wl_surface);
   }
 }
