@@ -1556,6 +1556,13 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
 //printf("create xdg_popup=%p data=%p xid=%p fl_win=%p\n",new_window->xdg_popup,win_pos,new_window,new_window->fl_win);
   xdg_positioner_destroy(positioner);
   xdg_popup_add_listener(new_window->xdg_popup, &popup_listener, win_pos);
+  if (pWindow == Fl_Tooltip::current_window()) {
+    // A tooltip appears next to the pointer and must not take its events (a click or a
+    // mouse wheel turn on the widget below would go to the tooltip): empty input region.
+    struct wl_region *no_input = wl_compositor_create_region(scr_driver->wl_compositor);
+    wl_surface_set_input_region(new_window->wl_surface, no_input);
+    wl_region_destroy(no_input);
+  }
   if (!mem_grabbing_popup) {
     mem_grabbing_popup = new_window->xdg_popup;
     //xdg_popup_grab(new_window->xdg_popup, scr_driver->get_wl_seat(), scr_driver->get_serial());
