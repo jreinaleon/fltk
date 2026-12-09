@@ -1296,6 +1296,8 @@ static void popup_configure(void *data, struct xdg_popup *xdg_popup, int32_t x, 
 
 
 static struct xdg_popup *mem_grabbing_popup = NULL;
+// set when mem_grabbing_popup was created with an explicit grab (menus of layer surfaces)
+static bool mem_grab_is_explicit = false;
 
 
 static void popup_done(void *data, struct xdg_popup *xdg_popup) {
@@ -1312,13 +1314,31 @@ static void popup_done(void *data, struct xdg_popup *xdg_popup) {
   window->fl_win->hide();
   if (mem_grabbing_popup == xdg_popup) {
     mem_grabbing_popup = NULL;
+    mem_grab_is_explicit = false;
   }
+}
+
+
+// popup_done sent by the compositor (popup_done() is also called by FLTK when it hides a menu)
+static void popup_done_by_compositor(void *data, struct xdg_popup *xdg_popup) {
+  if (xdg_popup == mem_grabbing_popup && mem_grab_is_explicit && Fl::grab()) {
+    // The user clicked outside a grabbed menu. End the menu loop as if Escape
+    // was typed: FLTK then hides its submenus and the menu in the right order
+    // (destroying this popup now, while a submenu still exists, is a protocol
+    // error), and the loop does not show the menu again.
+    Fl::e_keysym = FL_Escape;
+    Fl::e_text = (char *)"";
+    Fl::e_length = 0;
+    Fl::handle(FL_KEYBOARD, Fl::grab());
+    return;
+  }
+  popup_done(data, xdg_popup);
 }
 
 
 static const struct xdg_popup_listener popup_listener = {
   .configure = popup_configure,
-  .popup_done = popup_done,
+  .popup_done = popup_done_by_compositor,
 };
 
 
@@ -1654,6 +1674,14 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
   xdg_popup_add_listener(new_window->xdg_popup, &popup_listener, win_pos);
   if (!mem_grabbing_popup) {
     mem_grabbing_popup = new_window->xdg_popup;
+    if (parent_xid->kind == Fl_Wayland_Window_Driver::LAYER) {
+      // A menu of a layer surface (a panel) must close when the user clicks
+      // outside it, often on another client (the desktop) that FLTK never
+      // hears about: with an explicit grab the compositor sends popup_done.
+      // Its submenus are popups of the same client, so they keep working.
+      xdg_popup_grab(new_window->xdg_popup, scr_driver->get_wl_seat(), scr_driver->get_serial());
+      mem_grab_is_explicit = true;
+    }
     //xdg_popup_grab(new_window->xdg_popup, scr_driver->get_wl_seat(), scr_driver->get_serial());
     //libdecor_frame_popup_grab(parent_xid->frame, scr_driver->get_seat_name());
   }
