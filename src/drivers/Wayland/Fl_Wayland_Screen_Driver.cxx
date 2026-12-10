@@ -1344,9 +1344,12 @@ static void registry_handle_global(void *user_data, struct wl_registry *wl_regis
 #endif
 
   } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0) {
-    if (!scr_driver->seat) scr_driver->seat =
-      (struct Fl_Wayland_Screen_Driver::seat*)calloc(1,
+    if (!scr_driver->seat) {
+      scr_driver->seat = (struct Fl_Wayland_Screen_Driver::seat*)calloc(1,
               sizeof(struct Fl_Wayland_Screen_Driver::seat));
+      // output_done() walks this list even when the compositor has no wl_seat
+      wl_list_init(&scr_driver->seat->pointer_outputs);
+    }
     scr_driver->seat->data_device_manager =
       (struct wl_data_device_manager*)wl_registry_bind(wl_registry, id,
                                                        &wl_data_device_manager_interface,
