@@ -257,10 +257,18 @@ static Fl_Window *event_coords_from_surface(struct wl_surface *surface,
 
 static Fl_Window *need_leave = NULL;
 
+// Last pointer position in the surface that has the pointer focus, so that a button event
+// gets the coordinates of the pointer: when a menu of a layer surface is closed by the
+// compositor (popup_done, without a button event), the handler of the click that opened
+// the menu restores the coordinates of that click when it returns.
+static wl_fixed_t last_surface_x, last_surface_y;
+
 static void pointer_enter(void *data, struct wl_pointer *wl_pointer, uint32_t serial,
         struct wl_surface *surface, wl_fixed_t surface_x, wl_fixed_t surface_y) {
   struct Fl_Wayland_Screen_Driver::seat *seat = (struct Fl_Wayland_Screen_Driver::seat*)data;
   Fl_Window *win = event_coords_from_surface(surface, surface_x, surface_y);
+  last_surface_x = surface_x;
+  last_surface_y = surface_y;
   if (!win && Fl_Wayland_Window_Driver::titlebar_surface_map.find(surface) !=
         Fl_Wayland_Window_Driver::titlebar_surface_map.end()) {
       gtk_shell_surface = surface;
@@ -302,12 +310,7 @@ static void pointer_leave(void *data, struct wl_pointer *wl_pointer,
 }
 
 
-static void pointer_motion(void *data, struct wl_pointer *wl_pointer,
-         uint32_t time, wl_fixed_t surface_x, wl_fixed_t surface_y) {
-  struct Fl_Wayland_Screen_Driver::seat *seat =
-    (struct Fl_Wayland_Screen_Driver::seat*)data;
-  Fl_Window *win = event_coords_from_surface(seat->pointer_focus, surface_x, surface_y);
-  if (!win) return;
+static void outside_grab_or_menu(Fl_Window *win) {
   if (Fl::grab() && !Fl::grab()->menu_window() && Fl::grab() != win) {
     // If there's an active, non-menu grab() and the pointer is in a window other than
     // the grab(), make e_x_root too large to be in any window
@@ -319,6 +322,17 @@ static void pointer_motion(void *data, struct wl_pointer *wl_pointer,
       ) {
     Fl::e_x_root = 1000000; // make it too large to be in any window
   }
+}
+
+static void pointer_motion(void *data, struct wl_pointer *wl_pointer,
+         uint32_t time, wl_fixed_t surface_x, wl_fixed_t surface_y) {
+  struct Fl_Wayland_Screen_Driver::seat *seat =
+    (struct Fl_Wayland_Screen_Driver::seat*)data;
+  Fl_Window *win = event_coords_from_surface(seat->pointer_focus, surface_x, surface_y);
+  if (!win) return;
+  last_surface_x = surface_x;
+  last_surface_y = surface_y;
+  outside_grab_or_menu(win);
 //fprintf(stderr, "FL_MOVE on win=%p to x:%dx%d root:%dx%d\n", win, Fl::e_x, Fl::e_y, Fl::e_x_root, Fl::e_y_root);
   wld_event_time = time;
   set_event_xy(win);
@@ -346,8 +360,9 @@ static void pointer_button(void *data,
   }
   seat->serial = serial;
   int event = 0;
-  Fl_Window *win = Fl_Wayland_Window_Driver::surface_to_window(seat->pointer_focus);
+  Fl_Window *win = event_coords_from_surface(seat->pointer_focus, last_surface_x, last_surface_y);
   if (!win) return;
+  outside_grab_or_menu(win);
   win = win->top_window();
   wld_event_time = time;
   int b = 0;
