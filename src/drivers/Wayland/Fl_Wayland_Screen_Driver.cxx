@@ -1172,7 +1172,11 @@ static void output_scale(void *data, struct wl_output *wl_output, int32_t factor
   while (win) {
     struct wld_window *xid = fl_wl_xid(win);
     struct Fl_Wayland_Window_Driver::surface_output *s_output;
-    // get 1st screen where window appears
+    // get 1st screen where window appears (none while its screen is away)
+    if (wl_list_empty(&xid->outputs)) {
+      win = Fl::next_window(win);
+      continue;
+    }
     s_output = wl_container_of(xid->outputs.next, s_output, link);
     if (xid->custom_cursor && output == s_output->output) {
       Fl_Wayland_Window_Driver *driver = Fl_Wayland_Window_Driver::driver(win);
@@ -1344,17 +1348,19 @@ static void registry_handle_global_remove(void *data, struct wl_registry *regist
   Fl_Wayland_Screen_Driver *scr_driver = (Fl_Wayland_Screen_Driver*)Fl::screen_driver();
   wl_list_for_each_safe(output, tmp, &(scr_driver->outputs), link) { // all screens
     if (output->id == name) { // the screen being removed
-      again:
+      // A window that was on this screen is not deleted: the screen can come back (the
+      // compositor removes its outputs while the user is on another console) and the
+      // window stays mapped, waiting for it. Only forget the screen in the window's list.
       Fl_X *xp = Fl_X::first;
       while (xp) { // all mapped windows
         struct wld_window *win = (struct wld_window*)xp->xid;
-        struct Fl_Wayland_Window_Driver::surface_output *s_output;
-        wl_list_for_each(s_output, &win->outputs, link) {
+        struct Fl_Wayland_Window_Driver::surface_output *s_output, *s_tmp;
+        wl_list_for_each_safe(s_output, s_tmp, &win->outputs, link) {
           if (output == s_output->output) {
-            delete win->fl_win;
-            goto again;
+            wl_list_remove(&s_output->link);
+            free(s_output);
           }
-      }
+        }
         xp = xp->next;
       }
       wl_list_remove(&output->link);
