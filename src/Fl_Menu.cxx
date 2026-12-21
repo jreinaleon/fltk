@@ -725,6 +725,9 @@ static int backward(int menu) { // previous item in menu menu if possible
   menustate &pp = *p;
   menuwindow &m = *(pp.p[menu]);
   int item = (menu == pp.menu_number) ? pp.item_number : m.selected;
+  // nothing selected yet: Up starts from the last item, as Down starts from the first
+  if (item < 0)
+    item = m.numitems;
   bool wrapped = false;
   do {
     while (--item >= 0) {
