@@ -20,6 +20,10 @@
 #include <wayland-cursor.h>
 #include "../../../libdecor/build/fl_libdecor.h"
 #include "xdg-shell-client-protocol.h"
+#ifdef HAVE_CURSOR_SHAPE
+#  include "cursor-shape-client-protocol.h"
+static struct wp_cursor_shape_manager_v1 *fl_wl_cursor_shape_manager = NULL;
+#endif
 #ifdef HAVE_XDG_DIALOG
 #  include "xdg-dialog-client-protocol.h"
 struct xdg_wm_dialog_v1 *fl_wl_xdg_wm_dialog = NULL;
@@ -130,6 +134,54 @@ extern const char *fl_bg2;
 // end of extern additions workaround
 
 
+#ifdef HAVE_CURSOR_SHAPE
+/*
+ * A standard cursor is asked for by name to the compositor (cursor-shape-v1), which draws it
+ * with its current theme and size. Returns false for the others (custom images, drag and drop).
+ */
+static bool set_cursor_shape(struct wl_pointer *pointer, uint32_t serial, const char *name) {
+  static const struct {
+    const char *name;
+    uint32_t shape;
+  } shapes[] = {
+    {"left_ptr", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT},
+    {"default", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT},
+    {"cross", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR},
+    {"watch", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_WAIT},
+    {"xterm", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT},
+    {"hand1", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER},
+    {"help", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_HELP},
+    {"move", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE},
+    {"top_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE},
+    {"right_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE},
+    {"left_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE},
+    {"bottom_side", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE},
+    {"sb_v_double_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE},
+    {"sb_h_double_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE},
+    {"bottom_left_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE},
+    {"bottom_right_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE},
+    {"top_right_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE},
+    {"top_left_corner", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE},
+    {"fd_double_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE},
+    {"bd_double_arrow", WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE},
+  };
+
+  if (!fl_wl_cursor_shape_manager || !name) return false;
+  for (const auto &s : shapes) {
+    if (strcmp(s.name, name) == 0) {
+      // the shape stays after the device object is gone, so none is kept
+      struct wp_cursor_shape_device_v1 *device =
+        wp_cursor_shape_manager_v1_get_pointer(fl_wl_cursor_shape_manager, pointer);
+      wp_cursor_shape_device_v1_set_shape(device, serial, s.shape);
+      wp_cursor_shape_device_v1_destroy(device);
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
+
 void Fl_Wayland_Screen_Driver::do_set_cursor(
     struct Fl_Wayland_Screen_Driver::seat *seat, struct wl_cursor *wl_cursor) {
   struct wl_cursor_image *image;
@@ -140,6 +192,10 @@ void Fl_Wayland_Screen_Driver::do_set_cursor(
     return;
 
   if (!wl_cursor) wl_cursor = seat->default_cursor;
+#ifdef HAVE_CURSOR_SHAPE
+  if (set_cursor_shape(seat->wl_pointer, seat->pointer_enter_serial, wl_cursor->name))
+    return;
+#endif
   image = wl_cursor->images[0];
   buffer = wl_cursor_image_get_buffer(image);
   wl_pointer_set_cursor(seat->wl_pointer, seat->pointer_enter_serial,
@@ -1308,6 +1364,11 @@ static void registry_handle_global(void *user_data, struct wl_registry *wl_regis
     scr_driver->xdg_wm_base = (struct xdg_wm_base *)wl_registry_bind(wl_registry, id,
                                                         &xdg_wm_base_interface, 1);
     xdg_wm_base_add_listener(scr_driver->xdg_wm_base, &xdg_wm_base_listener, NULL);
+#ifdef HAVE_CURSOR_SHAPE
+  } else if (strcmp(interface, wp_cursor_shape_manager_v1_interface.name) == 0) {
+    fl_wl_cursor_shape_manager = (struct wp_cursor_shape_manager_v1 *)wl_registry_bind(wl_registry,
+                                          id, &wp_cursor_shape_manager_v1_interface, 1);
+#endif
 #ifdef HAVE_XDG_DIALOG
   } else if (strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
     fl_wl_xdg_wm_dialog = (struct xdg_wm_dialog_v1 *)wl_registry_bind(wl_registry, id,

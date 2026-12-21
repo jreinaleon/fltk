@@ -755,6 +755,24 @@ if(UNIX AND FLTK_BACKEND_WAYLAND)
   list(APPEND STATIC_FILES "xdg-shell-protocol.c")
   list(APPEND SHARED_FILES "xdg-shell-protocol.c")
 
+  # optional: cursors drawn by the compositor (wayland-protocols 1.32 or later); the protocol
+  # names the tablet tool interface, so the tablet protocol is built too
+  set(INFILE ${PROTOCOLS}/staging/cursor-shape/cursor-shape-v1.xml)
+  set(TABLET ${PROTOCOLS}/unstable/tablet/tablet-unstable-v2.xml)
+  if(EXISTS ${INFILE} AND EXISTS ${TABLET})
+    add_custom_command(
+      OUTPUT cursor-shape-protocol.c cursor-shape-client-protocol.h tablet-protocol.c
+      COMMAND wayland-scanner private-code  ${INFILE} cursor-shape-protocol.c
+      COMMAND wayland-scanner client-header ${INFILE} cursor-shape-client-protocol.h
+      COMMAND wayland-scanner private-code  ${TABLET} tablet-protocol.c
+      DEPENDS ${INFILE} ${TABLET}
+      VERBATIM
+    )
+    list(APPEND STATIC_FILES "cursor-shape-protocol.c" "tablet-protocol.c")
+    list(APPEND SHARED_FILES "cursor-shape-protocol.c" "tablet-protocol.c")
+    add_compile_definitions(HAVE_CURSOR_SHAPE)
+  endif()
+
   # optional: modal windows (wayland-protocols 1.36 or later)
   set(INFILE ${PROTOCOLS}/staging/xdg-dialog/xdg-dialog-v1.xml)
   if(EXISTS ${INFILE})
