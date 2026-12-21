@@ -22,6 +22,10 @@
 #include <wayland-cursor.h>
 #include "../../../libdecor/build/fl_libdecor.h"
 #include "xdg-shell-client-protocol.h"
+#ifdef HAVE_XDG_DIALOG
+#  include "xdg-dialog-client-protocol.h"
+extern struct xdg_wm_dialog_v1 *fl_wl_xdg_wm_dialog; // bound in Fl_Wayland_Screen_Driver.cxx
+#endif
 #include "gtk-shell-client-protocol.h"
 // the generated header uses "namespace" as a parameter name
 #define namespace namespace_
@@ -476,6 +480,9 @@ void Fl_Wayland_Window_Driver::hide() {
       wl_subsurface_destroy(wld_win->subsurface);
       wld_win->subsurface = NULL;
     }
+#ifdef HAVE_XDG_DIALOG
+    if (wld_win->xdg_dialog) xdg_dialog_v1_destroy(wld_win->xdg_dialog);
+#endif
     if (wld_win->kind == DECORATED) {
       libdecor_frame_unref(wld_win->frame);
       wld_win->frame = NULL;
@@ -1653,6 +1660,17 @@ void Fl_Wayland_Window_Driver::makeWindow()
       if (top_dr->xdg_toplevel()) xdg_toplevel_set_parent(new_window->xdg_toplevel,
                                                           top_dr->xdg_toplevel());
     }
+#ifdef HAVE_XDG_DIALOG
+    // tell the compositor that the window is modal, so that it can keep the focus on it
+    if (fl_wl_xdg_wm_dialog && pWindow->modal() &&
+        (new_window->kind == DECORATED || new_window->kind == UNFRAMED)) {
+      struct xdg_toplevel *top = xdg_toplevel();
+      if (top) {
+        new_window->xdg_dialog = xdg_wm_dialog_v1_get_xdg_dialog(fl_wl_xdg_wm_dialog, top);
+        xdg_dialog_v1_set_modal(new_window->xdg_dialog);
+      }
+    }
+#endif
     if (scr_driver->seat->gtk_shell && pWindow->modal() &&
         (new_window->kind == DECORATED || new_window->kind == UNFRAMED)) {
       // Useful to position modal windows above their parent with "gnome-shell --version" ≤ 45.2,

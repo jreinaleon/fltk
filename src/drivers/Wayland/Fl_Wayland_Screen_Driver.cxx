@@ -20,6 +20,10 @@
 #include <wayland-cursor.h>
 #include "../../../libdecor/build/fl_libdecor.h"
 #include "xdg-shell-client-protocol.h"
+#ifdef HAVE_XDG_DIALOG
+#  include "xdg-dialog-client-protocol.h"
+struct xdg_wm_dialog_v1 *fl_wl_xdg_wm_dialog = NULL;
+#endif
 // the generated header uses "namespace" as a parameter name
 #define namespace namespace_
 #include "wlr-layer-shell-client-protocol.h"
@@ -1304,6 +1308,11 @@ static void registry_handle_global(void *user_data, struct wl_registry *wl_regis
     scr_driver->xdg_wm_base = (struct xdg_wm_base *)wl_registry_bind(wl_registry, id,
                                                         &xdg_wm_base_interface, 1);
     xdg_wm_base_add_listener(scr_driver->xdg_wm_base, &xdg_wm_base_listener, NULL);
+#ifdef HAVE_XDG_DIALOG
+  } else if (strcmp(interface, xdg_wm_dialog_v1_interface.name) == 0) {
+    fl_wl_xdg_wm_dialog = (struct xdg_wm_dialog_v1 *)wl_registry_bind(wl_registry, id,
+                                                    &xdg_wm_dialog_v1_interface, 1);
+#endif
   } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
     // version 3 has everything FLTK uses (popups, on-demand keyboard needs 4)
     unsigned v = version < 4 ? version : 4;

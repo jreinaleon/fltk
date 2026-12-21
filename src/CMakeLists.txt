@@ -755,6 +755,21 @@ if(UNIX AND FLTK_BACKEND_WAYLAND)
   list(APPEND STATIC_FILES "xdg-shell-protocol.c")
   list(APPEND SHARED_FILES "xdg-shell-protocol.c")
 
+  # optional: modal windows (wayland-protocols 1.36 or later)
+  set(INFILE ${PROTOCOLS}/staging/xdg-dialog/xdg-dialog-v1.xml)
+  if(EXISTS ${INFILE})
+    add_custom_command(
+      OUTPUT xdg-dialog-protocol.c xdg-dialog-client-protocol.h
+      COMMAND wayland-scanner private-code  ${INFILE} xdg-dialog-protocol.c
+      COMMAND wayland-scanner client-header ${INFILE} xdg-dialog-client-protocol.h
+      DEPENDS ${INFILE}
+      VERBATIM
+    )
+    list(APPEND STATIC_FILES "xdg-dialog-protocol.c")
+    list(APPEND SHARED_FILES "xdg-dialog-protocol.c")
+    add_compile_definitions(HAVE_XDG_DIALOG)
+  endif()
+
   if(NOT USE_SYSTEM_LIBDECOR)
     set(INFILE ${PROTOCOLS}/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml)
     fl_check_required_file(STOP_REQUIRED ${INFILE})

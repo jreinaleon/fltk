@@ -167,6 +167,7 @@ struct wld_window {
   struct wl_callback *frame_cb;
   struct Fl_Wayland_Graphics_Driver::wld_buffer *buffer;
   struct xdg_surface *xdg_surface;
+  struct xdg_dialog_v1 *xdg_dialog; // set for a modal window (xdg-dialog protocol)
   enum Fl_Wayland_Window_Driver::kind kind;
   union { // for each value of kind
     struct libdecor_frame *frame;
