@@ -46,6 +46,7 @@
 typedef struct _cairo_pattern cairo_pattern_t;
 typedef struct _cairo_rectangle_int cairo_rectangle_int_t;
 class Fl_Wayland_Plugin;
+#include "Fl_Wayland_Layer_Shell.H"
 
 
 class Fl_Wayland_Window_Driver : public Fl_Window_Driver
@@ -141,15 +142,9 @@ public:
   void menu_window_area(int &X, int &Y, int &W, int &H, int nscreen = -1) override;
   static bool new_popup; // to support tall menu buttons
   bool process_menu_or_tooltip(struct wld_window *);
-  // layer-shell parameters, used when layer_ >= 0 (see fl_wl_layer_window())
-  int layer_;
-  int layer_anchor_;
-  int layer_exclusive_;
-  int layer_keyboard_;
-  int layer_margin_[4]; // top, right, bottom, left
-  char *layer_namespace_;
-  void make_layer_surface(struct wld_window *);
-  void layer_apply_size(struct wld_window *, int W, int H);
+  // set by fl_wl_layer_window() and friends, see Fl_Wayland_Layer_Shell.cxx
+  Fl_Wayland_Layer_Shell::params *layer_;
+  friend class Fl_Wayland_Layer_Shell;
   friend void fl_wl_layer_window(Fl_Window *, int, int, int, int, const char *);
   friend void fl_wl_layer_set_exclusive_zone(Fl_Window *, int);
   friend void fl_wl_layer_set_margin(Fl_Window *, int, int, int, int);
