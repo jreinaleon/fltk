@@ -30,6 +30,7 @@ endmacro(fl_check_required_file WARN FILENAME)
 
 set(CPPFILES
   Fl.cxx
+  Fl_Accessibility.cxx
   Fl_Adjuster.cxx
   Fl_Bitmap.cxx
   Fl_Browser.cxx
@@ -1032,3 +1033,36 @@ endif(FLTK_BUILD_SHARED_LIBS AND MSVC)
 
 set(FLTK_LIBRARIES ${FLTK_LIBRARIES} PARENT_SCOPE)
 set(FLTK_LIBRARIES_SHARED ${FLTK_LIBRARIES_SHARED} PARENT_SCOPE)
+
+#######################################################################
+# AccessKit: accesskit-c, a Rust static library built with cargo
+#######################################################################
+if(FLTK_HAVE_ACCESSKIT)
+  add_custom_command(
+    OUTPUT ${ACCESSKIT_LIBRARY}
+    COMMAND ${CARGO_PROGRAM} build --release --locked --lib
+            --manifest-path ${ACCESSKIT_C_SOURCE}/Cargo.toml
+            --target-dir ${CMAKE_BINARY_DIR}/accesskit
+    DEPENDS ${ACCESSKIT_C_SOURCE}/Cargo.toml ${ACCESSKIT_C_SOURCE}/Cargo.lock
+    VERBATIM
+  )
+  add_custom_target(fl_accesskit_build DEPENDS ${ACCESSKIT_LIBRARY})
+  set(ACCESSKIT_TARGETS fltk)
+  if(FLTK_BUILD_SHARED_LIBS)
+    list(APPEND ACCESSKIT_TARGETS fltk-shared)
+  endif()
+  foreach(tgt ${ACCESSKIT_TARGETS})
+    add_dependencies(${tgt} fl_accesskit_build)
+    target_compile_definitions(${tgt} PRIVATE FLTK_HAVE_ACCESSKIT)
+    target_include_directories(${tgt} PRIVATE ${ACCESSKIT_C_SOURCE}/include)
+  endforeach()
+  # the static library needs it when a program is linked, the shared one only now
+  target_link_libraries(fltk PUBLIC
+    $<BUILD_INTERFACE:${ACCESSKIT_LIBRARY}>
+    $<INSTALL_INTERFACE:$<INSTALL_PREFIX>/${FLTK_LIBDIR}/libaccesskit.a>
+    pthread ${CMAKE_DL_LIBS} m)
+  if(FLTK_BUILD_SHARED_LIBS)
+    target_link_libraries(fltk-shared PRIVATE ${ACCESSKIT_LIBRARY} pthread ${CMAKE_DL_LIBS} m)
+  endif()
+  install(FILES ${ACCESSKIT_LIBRARY} DESTINATION ${FLTK_LIBDIR})
+endif(FLTK_HAVE_ACCESSKIT)

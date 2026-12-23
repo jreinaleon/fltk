@@ -103,6 +103,10 @@ const Fl_Menu_Item* Fl_Menu_Item::next(int n) const {
 }
 
 // appearance of current menus are pulled from this parent widget:
+#ifdef FLTK_HAVE_ACCESSKIT
+#  include "Fl_Accessibility.H"
+#endif
+
 static const Fl_Menu_* button=0;
 
 ////////////////////////////////////////////////////////////////
@@ -742,6 +746,36 @@ static int backward(int menu) { // previous item in menu menu if possible
   return 0;
 }
 
+#ifdef FLTK_HAVE_ACCESSKIT
+// The open menus, for screen readers (see Fl_Accessibility.cxx)
+int fl_accessible_menus(Fl_Accessible_Menu *out, int max) {
+  if (!p) return 0;
+  int n = 0;
+  for (; n < p->nummenus && n < max; n++) {
+    out[n].items = p->p[n]->menu;
+    out[n].selected = p->p[n]->selected;
+    out[n].is_bar = !p->p[n]->itemheight;
+  }
+  return n;
+}
+
+// Highlights an item of an open menu and, to activate it, also picks it unless
+// it opens a submenu
+void fl_accessible_menu_pick(int level, int item, bool activate) {
+  if (!p || level < 0 || level >= p->nummenus) return;
+  if (item < 0 || item >= p->p[level]->numitems) return;
+  setitem(level, item);
+  const Fl_Menu_Item *m = p->current_item;
+  if (activate && m && m->activevisible() && !m->submenu()) p->state = DONE_STATE;
+}
+
+void fl_accessible_menu_close() {
+  if (!p) return;
+  p->current_item = 0;
+  p->state = DONE_STATE;
+}
+#endif // FLTK_HAVE_ACCESSKIT
+
 int menuwindow::handle(int e) {
   /* In FLTK 1.3.4, the equivalent of handle_part2() is called for the Mac OS and X11 platforms
    and "svn blame" shows it is here to fix STR #449.
@@ -1016,6 +1050,7 @@ const Fl_Menu_Item* Fl_Menu_Item::pulldown(
     // find the initial menu
     if (!mw.handle(FL_DRAG)) {
       Fl::grab(0);
+      p = 0;
       return 0;
     }
   }
@@ -1023,6 +1058,7 @@ const Fl_Menu_Item* Fl_Menu_Item::pulldown(
   if (initial_item) {
     if (menubar && !initial_item->activevisible()) { // pointing at inactive item
       Fl::grab(0);
+      p = 0;
       return NULL;
     }
     goto STARTUP;
@@ -1144,6 +1180,9 @@ const Fl_Menu_Item* Fl_Menu_Item::pulldown(
   mw.hide();
   Fl::grab(0);
   menuwindow::parent_ = NULL;
+#ifdef FLTK_HAVE_ACCESSKIT
+  p = 0;
+#endif
   return m;
 }
 

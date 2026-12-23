@@ -463,6 +463,45 @@ else()
 endif()
 
 #######################################################################
+# Accessibility: publish the widgets to screen readers through AccessKit,
+# see accessibility/README.md
+option(FLTK_OPTION_ACCESSKIT "publish the widgets to screen readers (AccessKit)" OFF)
+set(FLTK_HAVE_ACCESSKIT 0)
+if(FLTK_OPTION_ACCESSKIT)
+  if(UNIX AND NOT APPLE)
+    find_program(CARGO_PROGRAM cargo)
+    if(NOT CARGO_PROGRAM)
+      message(FATAL_ERROR "FLTK_OPTION_ACCESSKIT needs cargo (Rust)")
+    endif()
+    # the sources of accesskit-c: a local copy, or downloaded at a fixed version
+    set(ACCESSKIT_C_DIR "" CACHE PATH "sources of accesskit-c (downloaded if empty)")
+    set(ACCESSKIT_C_VERSION 0.24.0)
+    if(ACCESSKIT_C_DIR)
+      set(ACCESSKIT_C_SOURCE ${ACCESSKIT_C_DIR})
+    else()
+      include(FetchContent)
+      FetchContent_Declare(accesskit_c
+        GIT_REPOSITORY https://github.com/AccessKit/accesskit-c
+        GIT_TAG ${ACCESSKIT_C_VERSION}
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR no-cmake-project   # only the sources, built with cargo here
+      )
+      FetchContent_MakeAvailable(accesskit_c)
+      set(ACCESSKIT_C_SOURCE ${accesskit_c_SOURCE_DIR})
+    endif()
+    if(NOT EXISTS ${ACCESSKIT_C_SOURCE}/include/accesskit.h)
+      message(FATAL_ERROR "accesskit-c not found in ${ACCESSKIT_C_SOURCE}")
+    endif()
+    set(FLTK_HAVE_ACCESSKIT 1)
+    set(ACCESSKIT_LIBRARY ${CMAKE_BINARY_DIR}/accesskit/release/libaccesskit.a)
+    # for fltk-config
+    list(APPEND FLTK_LDLIBS -laccesskit -lpthread -ldl -lm)
+  else()
+    message(WARNING "FLTK_OPTION_ACCESSKIT is only implemented for Unix")
+  endif()
+endif()
+
+#######################################################################
 if(DOXYGEN_FOUND)
   option(FLTK_BUILD_HTML_DOCS "build html docs" ON)
   option(FLTK_INSTALL_HTML_DOCS "install html docs" OFF)

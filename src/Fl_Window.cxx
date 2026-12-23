@@ -31,6 +31,9 @@
 #include <FL/fl_string_functions.h>
 #include <stdlib.h>
 #include "flstring.h"
+#ifdef FLTK_HAVE_ACCESSKIT
+#  include "Fl_Accessibility.H"
+#endif
 
 
 char *Fl_Window::default_xclass_ = 0L;
@@ -554,6 +557,9 @@ void Fl_Window::show() {
   Fl_Tooltip::exit(this);
   if (!shown())
     default_size_range();
+#ifdef FLTK_HAVE_ACCESSKIT
+  fl_accessibility_start();
+#endif
   pWindowDriver->show();
 }
 
