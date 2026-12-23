@@ -92,10 +92,10 @@ def main(program):
     name.queryComponent().grabFocus()
     time.sleep(0.4)
     check("focus moves", state(name, pyatspi.STATE_FOCUSED))
-    name.queryEditableText().setTextContents("Ana María")
+    name.queryEditableText().setTextContents("Ana Zoë")
     time.sleep(0.4)
-    check("set the text of an input", said("callback input Ana María") and
-          text_of(name) == "Ana María")
+    check("set the text of an input", said("callback input Ana Zoë") and
+          text_of(name) == "Ana Zoë")
     name.queryText().setCaretOffset(2)
     time.sleep(0.4)
     name.clearCache()
