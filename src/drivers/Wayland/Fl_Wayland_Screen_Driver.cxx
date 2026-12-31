@@ -1416,8 +1416,6 @@ static void registry_handle_global(void *user_data, struct wl_registry *wl_regis
     xdg_wm_base_add_listener(scr_driver->xdg_wm_base, &xdg_wm_base_listener, NULL);
   } else if (strstr(interface, "wf_shell_manager")) {
     ((pair_bool*)user_data)->found_wf_shell = true;
-  } else if (Fl_Wayland_Layer_Shell::bind_global(wl_registry, id, interface, version)) {
-    // zwlr_layer_shell_v1
   } else if (strcmp(interface, "gtk_shell1") == 0) {
     ((pair_bool*)user_data)->found_gtk_shell = true;
     //fprintf(stderr, "Running the Mutter compositor\n");

@@ -26,9 +26,6 @@
 #ifndef FL_WAYLAND_LAYER_SHELL_H
 #define FL_WAYLAND_LAYER_SHELL_H
 
-#include <stdint.h>
-
-struct wl_registry;
 struct xdg_popup;
 struct wld_window;
 class Fl_Wayland_Window_Driver;
@@ -39,10 +36,7 @@ public:
   struct params;
   /** Returns the parameters of \p dr, creating them (with no layer) if needed */
   static struct params *get_params(Fl_Wayland_Window_Driver *dr);
-  /** Binds the global if it is zwlr_layer_shell_v1; returns false otherwise */
-  static bool bind_global(struct wl_registry *registry, uint32_t id,
-                          const char *interface, uint32_t version);
-  /** Destroys the global, when the display is closed */
+  /** Destroys the global and the registry it was bound from, when the display is closed */
   static void close();
   /** Frees the parameters of a window driver */
   static void free_params(struct params *);
