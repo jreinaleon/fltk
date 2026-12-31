@@ -1718,7 +1718,7 @@ void Fl_Wayland_Screen_Driver::close_display() {
   if (seat->name) free(seat->name);
   free(seat); seat = NULL;
   xdg_wm_base_destroy(xdg_wm_base); xdg_wm_base = NULL;
-  Fl_Wayland_Layer_Shell::close();
+  Fl_Wayland_Layer_Window_Driver::close();
   Fl_Wayland_Plugin *plugin = Fl_Wayland_Window_Driver::gl_plugin();
   if (plugin) plugin->terminate();
 #if HAVE_XDG_DIALOG

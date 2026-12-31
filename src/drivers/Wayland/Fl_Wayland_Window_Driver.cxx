@@ -16,6 +16,7 @@
 
 #include <FL/platform.H>
 #include "Fl_Wayland_Window_Driver.H"
+#include "Fl_Wayland_Layer_Shell.H"
 #include "Fl_Wayland_Screen_Driver.H"
 #include "Fl_Wayland_Graphics_Driver.H"
 #include "Fl_Wayland_Pen_Driver.H"
@@ -82,7 +83,14 @@ Fl_Wayland_Window_Driver::Fl_Wayland_Window_Driver(Fl_Window *win) : Fl_Window_D
   is_popup_window_ = false;
   can_expand_outside_parent_ = false;
   previous_border_ = false;
-  layer_ = NULL;
+}
+
+
+void Fl_Wayland_Window_Driver::take_over(Fl_Wayland_Window_Driver *previous) {
+  screen_num_ = previous->screen_num_;
+  current_cursor_ = previous->current_cursor_;
+  shape_data_ = previous->shape_data_;
+  previous->shape_data_ = NULL;
 }
 
 
@@ -121,7 +129,6 @@ Fl_Wayland_Window_Driver::~Fl_Wayland_Window_Driver()
     delete shape_data_;
   }
   if (subRect_) delete subRect_;
-  Fl_Wayland_Layer_Shell::free_params(layer_);
   if (gl_start_support_) { // occurs only if gl_start/gl_finish was used
     gl_plugin()->destroy(gl_start_support_);
   }
@@ -520,7 +527,7 @@ void Fl_Wayland_Window_Driver::hide() {
         xdg_toplevel_destroy(wld_win->xdg_toplevel);
         wld_win->xdg_toplevel = NULL;
       }
-      if (wld_win->kind == LAYER) Fl_Wayland_Layer_Shell::destroy_surface(wld_win);
+      destroy_role(wld_win);
       if (wld_win->xdg_surface) {
         xdg_surface_destroy(wld_win->xdg_surface);
         wld_win->xdg_surface = NULL;
@@ -1306,7 +1313,7 @@ static void popup_done(void *data, struct xdg_popup *xdg_popup) {
 
 // popup_done sent by the compositor (popup_done() is also called by FLTK when it hides a menu)
 static void popup_done_by_compositor(void *data, struct xdg_popup *xdg_popup) {
-  if (!Fl_Wayland_Layer_Shell::popup_dismissed(xdg_popup)) popup_done(data, xdg_popup);
+  if (!Fl_Wayland_Layer_Window_Driver::popup_dismissed(xdg_popup)) popup_done(data, xdg_popup);
 }
 
 
@@ -1557,8 +1564,8 @@ bool Fl_Wayland_Window_Driver::process_menu_or_tooltip(struct wld_window *new_wi
   }
   new_window->xdg_popup = xdg_surface_get_popup(new_window->xdg_surface,
                                                 parent_xdg, positioner);
-  Fl_Wayland_Layer_Shell::popup_created(parent_xid, new_window->xdg_popup, !mem_grabbing_popup,
-                                        pWindow == Fl_Tooltip::current_window());
+  driver(parent_xid->fl_win)->popup_created(parent_xid, new_window->xdg_popup, !mem_grabbing_popup,
+                                            pWindow == Fl_Tooltip::current_window());
   struct win_positioner *win_pos = new struct win_positioner;
   win_pos->window = new_window;
   win_pos->x = popup_x;
@@ -1618,9 +1625,8 @@ void Fl_Wayland_Window_Driver::makeWindow()
   if (popup_window()) { // a menu window or tooltip
     is_floatingtitle = process_menu_or_tooltip(new_window);
 
-  } else if (layer_ && !pWindow->parent() &&
-             Fl_Wayland_Layer_Shell::make_surface(this, new_window, get_prog_name())) {
-    // a layer-shell window (panel, desktop...), see fl_wl_layer_window()
+  } else if (!pWindow->parent() && make_role(new_window, get_prog_name())) {
+    // a window with a role of its own, e.g. a layer-shell window (panel, desktop...)
 
   } else if (pWindow->border() && !pWindow->parent() ) { // a decorated window
     new_window->kind = DECORATED;
@@ -2137,8 +2143,7 @@ void Fl_Wayland_Window_Driver::resize(int X, int Y, int W, int H) {
       if (!pWindow->as_gl_window()) Fl_Wayland_Graphics_Driver::buffer_release(fl_win);
       fl_win->configured_width = W;
       fl_win->configured_height = H;
-    } else if (fl_win->kind == LAYER) { // a layer-shell window
-      Fl_Wayland_Layer_Shell::resize(this, fl_win, W, H);
+    } else if (resize_role(fl_win, W, H)) { // e.g. a layer-shell window
     } else if (fl_win->xdg_surface) { // a window without border
       if (!pWindow->as_gl_window()) Fl_Wayland_Graphics_Driver::buffer_release(fl_win);
       fl_win->configured_width = W;

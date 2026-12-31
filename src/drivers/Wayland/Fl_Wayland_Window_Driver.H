@@ -46,7 +46,7 @@
 typedef struct _cairo_pattern cairo_pattern_t;
 typedef struct _cairo_rectangle_int cairo_rectangle_int_t;
 class Fl_Wayland_Plugin;
-#include "Fl_Wayland_Layer_Shell.H"
+class Fl_Wayland_Layer_Window_Driver;
 
 
 class Fl_Wayland_Window_Driver : public Fl_Window_Driver
@@ -142,15 +142,22 @@ public:
   void menu_window_area(int &X, int &Y, int &W, int &H, int nscreen = -1) override;
   static bool new_popup; // to support tall menu buttons
   bool process_menu_or_tooltip(struct wld_window *);
-  // set by fl_wl_layer_window() and friends, see Fl_Wayland_Layer_Shell.cxx
-  Fl_Wayland_Layer_Shell::params *layer_;
-  friend class Fl_Wayland_Layer_Shell;
-  friend void fl_wl_layer_window(Fl_Window *, int, int, int, int, const char *);
-  friend void fl_wl_layer_set_exclusive_zone(Fl_Window *, int);
-  friend void fl_wl_layer_set_margin(Fl_Window *, int, int, int, int);
+  // --- hooks for derived drivers that give their window another Wayland role
+  virtual Fl_Wayland_Layer_Window_Driver *as_layer() { return NULL; }
+  /** Called by makeWindow(); returns true if the role of \p xid was created */
+  virtual bool make_role(struct wld_window *, const char *) { return false; }
+  /** Called by hide() */
+  virtual void destroy_role(struct wld_window *) {}
+  /** Called by resize(); returns true if the resize was handled */
+  virtual bool resize_role(struct wld_window *, int, int) { return false; }
+  /** Called for every new popup whose parent is this window */
+  virtual void popup_created(struct wld_window *, struct xdg_popup *, bool, bool) {}
   static Fl_Window *previous_floatingtitle; // to support floating menuwindow w/ title
   void allow_expand_outside_parent() override { can_expand_outside_parent_ = true; }
   float pixels_per_unit() override;
+protected:
+  /** Takes over what can be set on a window before it is shown */
+  void take_over(Fl_Wayland_Window_Driver *previous);
 };
 
 
@@ -166,7 +173,6 @@ struct wld_window {
     struct wl_subsurface *subsurface;
     struct xdg_popup *xdg_popup;
     struct xdg_toplevel *xdg_toplevel;
-    struct zwlr_layer_surface_v1 *layer_surface;
   };
   // non-null when using custom cursor
   struct Fl_Wayland_Window_Driver::custom_cursor *custom_cursor;
