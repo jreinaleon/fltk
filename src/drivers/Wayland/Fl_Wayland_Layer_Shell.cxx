@@ -45,18 +45,55 @@ struct Fl_Wayland_Layer_Shell::params {
 
 
 static struct zwlr_layer_shell_v1 *layer_shell = NULL;
+// the registry the global is bound from, NULL until it has been looked for
+static struct wl_registry *layer_registry = NULL;
 // the menu of a layer surface that holds an explicit popup grab
 static struct xdg_popup *grabbed_popup = NULL;
 
 
-bool Fl_Wayland_Layer_Shell::bind_global(struct wl_registry *registry, uint32_t id,
-                                         const char *interface, uint32_t version) {
-  if (strcmp(interface, zwlr_layer_shell_v1_interface.name)) return false;
+static void registry_global(void *, struct wl_registry *registry, uint32_t id,
+                            const char *interface, uint32_t version) {
+  if (layer_shell || strcmp(interface, zwlr_layer_shell_v1_interface.name)) return;
   // version 3 has everything FLTK uses (popups), on-demand keyboard needs 4
   uint32_t v = version < 4 ? version : 4;
   layer_shell = (struct zwlr_layer_shell_v1 *)wl_registry_bind(registry, id,
                                                 &zwlr_layer_shell_v1_interface, v);
-  return true;
+}
+
+
+static void registry_global_remove(void *, struct wl_registry *, uint32_t) {
+}
+
+
+static const struct wl_registry_listener registry_listener = {
+  .global = registry_global,
+  .global_remove = registry_global_remove,
+};
+
+
+static void sync_done(void *data, struct wl_callback *cb, uint32_t) {
+  *(struct wl_callback **)data = NULL;
+  wl_callback_destroy(cb);
+}
+
+
+static const struct wl_callback_listener sync_listener = {
+  .done = sync_done,
+};
+
+
+// Binds the layer-shell global, the first time a program asks for layer-shell, with a
+// registry of its own (as libdecor does): other programs bind nothing.
+static void bind_layer_shell() {
+  if (layer_registry) return;
+  struct wl_display *display = Fl_Wayland_Screen_Driver::wl_display;
+  layer_registry = wl_display_get_registry(display);
+  wl_registry_add_listener(layer_registry, &registry_listener, NULL);
+  struct wl_callback *registry_cb = wl_display_sync(display);
+  wl_callback_add_listener(registry_cb, &sync_listener, &registry_cb);
+  while (registry_cb) {
+    if (wl_display_dispatch(display) < 0) break; // the connection is lost
+  }
 }
 
 
@@ -64,6 +101,10 @@ void Fl_Wayland_Layer_Shell::close() {
   if (layer_shell) {
     zwlr_layer_shell_v1_destroy(layer_shell);
     layer_shell = NULL;
+  }
+  if (layer_registry) {
+    wl_registry_destroy(layer_registry);
+    layer_registry = NULL;
   }
   grabbed_popup = NULL;
 }
@@ -245,6 +286,7 @@ void Fl_Wayland_Layer_Shell::update(Fl_Wayland_Window_Driver *dr) {
 int fl_wl_layer_shell_available() {
   fl_open_display();
   if (!fl_wl_display()) return 0; // not the Wayland backend
+  bind_layer_shell();
   return layer_shell != NULL;
 }
 
@@ -253,6 +295,7 @@ void fl_wl_layer_window(Fl_Window *win, int layer, int anchor, int exclusive_zon
                         int keyboard, const char *name_space) {
   fl_open_display();
   if (!fl_wl_display() || !win || win->parent()) return;
+  bind_layer_shell();
   Fl_Wayland_Window_Driver *dr = Fl_Wayland_Window_Driver::driver(win);
   Fl_Wayland_Layer_Shell::params *p = Fl_Wayland_Layer_Shell::get_params(dr);
   p->layer = layer;
