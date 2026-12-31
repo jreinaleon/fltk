@@ -46,6 +46,12 @@ extern FL_EXPORT struct wl_compositor *fl_wl_compositor();
 /** Returns the current buffer scaling factor for \p window. */
 extern FL_EXPORT int fl_wl_buffer_scale(Fl_Window *window);
 
+/** Draws what travels under the pointer during the next drag-and-drop operation.
+ Call it just before Fl::dnd(). \p draw is called once, inside Fl::dnd(), to draw
+ a \p W x \p H area from its top left corner; what it leaves untouched is transparent.
+ */
+extern FL_EXPORT void fl_wl_dnd_icon(int W, int H, void (*draw)(void *), void *data);
+
 /** \name Layer-shell windows (zwlr_layer_shell_v1)
  Panels, docks, desktops and similar shell windows anchored to screen edges.
  Call fl_wl_layer_window() before the window is shown. If the compositor does

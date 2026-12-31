@@ -99,6 +99,36 @@ static bool doing_dnd = false; // true when DnD is in action
 static wl_surface *dnd_icon = NULL; // non null when DnD uses text as cursor
 static wl_cursor* save_cursor = NULL; // non null when DnD uses "dnd-copy" cursor
 
+// What fl_wl_dnd_icon() asked to draw under the pointer in the next drag
+static void (*icon_draw)(void *) = NULL;
+static void *icon_data = NULL;
+static int icon_w = 0, icon_h = 0;
+
+
+void fl_wl_dnd_icon(int W, int H, void (*draw)(void *), void *data) {
+  icon_w = W;
+  icon_h = H;
+  icon_draw = (W > 0 && H > 0) ? draw : NULL;
+  icon_data = data;
+}
+
+
+static struct Fl_Wayland_Graphics_Driver::wld_buffer *offscreen_from_callback(int scale) {
+  struct Fl_Wayland_Graphics_Driver::wld_buffer *off;
+  Fl_Image_Surface *surf = Fl_Wayland_Graphics_Driver::custom_offscreen(
+      icon_w * scale, icon_h * scale, &off);
+  Fl_Surface_Device::push_current(surf);
+  cairo_save(off->draw_buffer.cairo_);
+  cairo_scale(off->draw_buffer.cairo_, scale, scale);
+  icon_draw(icon_data);
+  cairo_restore(off->draw_buffer.cairo_);
+  Fl_Surface_Device::pop_current();
+  delete surf;
+  cairo_surface_flush( cairo_get_target(off->draw_buffer.cairo_) );
+  memcpy(off->data, off->draw_buffer.buffer, off->draw_buffer.data_size);
+  return off;
+}
+
 
 static void data_source_handle_cancelled(void *data, struct wl_data_source *source) {
   // An application has replaced the clipboard contents or DnD finished
@@ -251,7 +281,13 @@ int Fl_Wayland_Screen_Driver::dnd(int use_selection) {
   wl_data_source_set_actions(source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
   struct Fl_Wayland_Graphics_Driver::wld_buffer *off = NULL;
   int s = 1;
-  if (use_selection) {
+  bool custom = (icon_draw != NULL);
+  if (custom) {
+    Fl_Widget *current = Fl::pushed() ? Fl::pushed() : Fl::first_window();
+    s = Fl_Wayland_Window_Driver::driver(current->top_window())->wld_scale();
+    off = offscreen_from_callback(s);
+    dnd_icon = wl_compositor_create_surface(scr_driver->wl_compositor);
+  } else if (use_selection) {
     // use the text as dragging icon
     Fl_Widget *current = Fl::pushed() ? Fl::pushed() : Fl::first_window();
     s = Fl_Wayland_Window_Driver::driver(current->top_window())->wld_scale();
@@ -262,13 +298,28 @@ int Fl_Wayland_Screen_Driver::dnd(int use_selection) {
   wl_data_device_start_drag(scr_driver->seat->data_device, source,
                             scr_driver->seat->pointer_focus, dnd_icon,
                             scr_driver->seat->serial);
-  if (use_selection) {
+  if (custom) {
+    // centred under the pointer, its top a little above it
+    int dx = -icon_w / 2, dy = -16;
+    if (wl_surface_get_version(dnd_icon) >= 5) {
+#ifdef WL_SURFACE_OFFSET_SINCE_VERSION
+      wl_surface_offset(dnd_icon, dx, dy);
+#endif
+      wl_surface_attach(dnd_icon, off->wl_buffer, 0, 0);
+    } else {
+      wl_surface_attach(dnd_icon, off->wl_buffer, dx, dy);
+    }
+    icon_draw = NULL; // one drag only
+  } else if (use_selection) {
     wl_surface_attach(dnd_icon, off->wl_buffer, 0, 0);
+  }
+  if (dnd_icon) {
     wl_surface_set_buffer_scale(dnd_icon, s);
     wl_surface_damage(dnd_icon, 0, 0, 10000, 10000);
     wl_surface_commit(dnd_icon);
     wl_surface_set_user_data(dnd_icon, off);
-  } else {
+  }
+  if (!use_selection) {
     static struct wl_cursor *dnd_cursor = scr_driver->cache_cursor("dnd-copy");
     if (dnd_cursor) {
       save_cursor = scr_driver->default_cursor();
