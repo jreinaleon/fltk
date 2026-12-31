@@ -123,7 +123,9 @@ int Fl_Native_File_Chooser_FLTK_Driver::show() {
   }
 
   // PRESET FILE
-  if ( _preset_file ) {
+  // An empty name must not be set: value("") leaves the folder for the list of file
+  // systems, where OK stays inactive whatever name is typed.
+  if ( _preset_file && _preset_file[0] ) {
     _file_chooser->value(_preset_file);
   }
 
